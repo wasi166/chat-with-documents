@@ -14,6 +14,7 @@ class SearchResult:
     rank: int
     score: float
     text: str
+    index: int  # position of the passage in the input list (to find its Chunk again)
 
 
 @lru_cache(maxsize=2)
@@ -42,7 +43,7 @@ def search(
 
     order = np.argsort(-scores)[:top_k]
     return [
-        SearchResult(rank=i + 1, score=float(scores[j]), text=passages[j])
+        SearchResult(rank=i + 1, score=float(scores[j]), text=passages[j], index=int(j))
         for i, j in enumerate(order)
     ]
 
@@ -51,3 +52,13 @@ def similarity(text_a: str, text_b: str, model_name: str = DEFAULT_MODEL) -> flo
     """Cosine similarity between two texts."""
     a, b = embed([text_a, text_b], model_name)
     return float(a @ b)
+
+
+def count_tokens(text: str, model_name: str = DEFAULT_MODEL) -> int:
+    """Tokens as the embedding model counts them (its own tokenizer, incl. [CLS]/[SEP])."""
+    return len(load_model(model_name).tokenizer.encode(text))
+
+
+def max_tokens(model_name: str = DEFAULT_MODEL) -> int:
+    """The model reads at most this many tokens; the rest is silently ignored."""
+    return load_model(model_name).max_seq_length

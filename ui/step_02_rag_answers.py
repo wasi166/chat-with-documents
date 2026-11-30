@@ -4,6 +4,7 @@ import pandas as pd
 import streamlit as st
 
 from rag.answer import SYSTEM_PROMPT, answer
+from rag.chunking import chunks_from_lines
 from rag.llm import BACKEND, DEFAULT_EFFORT, DEFAULT_MODEL
 
 st.title("02 · Retrieval-augmented answers")
@@ -73,7 +74,7 @@ if not passages or not question.strip():
 # Only call the LLM when the button is pressed: every call costs money.
 if ask:
     with st.spinner("Retrieving passages and asking the LLM..."):
-        st.session_state["step02_result"] = answer(question, passages, top_k=top_k, threshold=threshold)
+        st.session_state["step02_result"] = answer(question, chunks_from_lines(passages_text), top_k=top_k, threshold=threshold)
 
 result = st.session_state.get("step02_result")
 if result is None:
@@ -98,7 +99,7 @@ if result.sources:
             {
                 "Cite as": [f"[{i}]" for i in range(1, len(result.sources) + 1)],
                 "Score": [s.score for s in result.sources],
-                "Passage": [s.text for s in result.sources],
+                "Passage": [s.chunk.text for s in result.sources],
             }
         ),
         hide_index=True,
