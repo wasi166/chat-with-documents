@@ -2,7 +2,7 @@
 
 A production-grade app for chatting with company documents using Retrieval-Augmented Generation (RAG): ask questions in plain language and get answers grounded in your documents, with citations to the source passages.
 
-The system is built incrementally. Each milestone adds one capability with runnable code and a `NOTES.md` explaining the design decisions and trade-offs behind it.
+The system is built incrementally. Each milestone adds one capability with runnable code, an interactive page in the UI, and a `NOTES.md` explaining the design decisions and trade-offs behind it.
 
 ## Setup
 
@@ -11,6 +11,14 @@ python -m venv .venv
 source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 ```
+
+## Run the app
+
+```bash
+streamlit run app.py
+```
+
+Opens in the browser at http://localhost:8501. Each build step has its own page in the sidebar.
 
 ## Roadmap
 
@@ -28,8 +36,14 @@ pip install -r requirements.txt
 ## Structure
 
 ```
+app.py                  # UI entry point: sidebar navigation, one page per step
+ui/
+  home.py               # overview + roadmap
+  step_01_embeddings.py # interactive page for step 01
+rag/                    # core logic, reused by the UI and later the API
+  embeddings.py
 steps/
   01_embeddings/
-    embeddings.py   # runnable code
-    NOTES.md        # design notes and findings
+    embeddings.py       # minimal standalone script for the concept
+    NOTES.md            # design notes and findings
 ```
