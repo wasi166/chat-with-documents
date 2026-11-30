@@ -22,6 +22,22 @@ passages = [
     "Annual performance reviews take place every December.",
     "Contractors are not eligible for company health insurance.",
     "Error code ERR-4012 means the VPN certificate has expired.",
+    "Full-time employees accrue 20 days of paid vacation per calendar year.",
+    "Unused vacation days can be carried over, up to a maximum of 5 days.",
+    "Sick leave does not require a doctor's note for absences shorter than 3 days.",
+    "The company matches 401(k) contributions up to 4% of base salary.",
+    "New hires must complete security awareness training within their first 2 weeks.",
+    "Laptops are refreshed every 3 years; request a replacement through the IT portal.",
+    "Passwords must be at least 14 characters and are changed every 90 days.",
+    "Error code ERR-5003 means your account is locked after too many failed logins.",
+    "The office is open from 8 am to 7 pm, Monday to Friday.",
+    "Visitors must sign in at reception and wear a badge at all times.",
+    "Employees can work remotely up to 3 days per week with manager approval.",
+    "Business class flights are allowed only for trips longer than 6 hours.",
+    "Meal expenses during travel are reimbursed up to $75 per day.",
+    "Promotions are decided during the annual performance review cycle.",
+    "The notice period for resignation is 4 weeks for all permanent staff.",
+    "Employees get a $1,000 yearly budget for courses, books and conferences.",
 ]
 
 # 1) Embed every passage once. Each becomes a vector of 384 numbers.
