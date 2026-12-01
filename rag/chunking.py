@@ -157,6 +157,14 @@ class Chunk:
         return f"{self.section}\n{self.text}" if self.section else self.text
 
 
+@dataclass
+class Source:
+    """A retrieved chunk and its similarity to the question."""
+
+    chunk: Chunk
+    score: float
+
+
 def chunk_document(
     markdown: str,
     source: str,

@@ -3,3 +3,5 @@ streamlit>=1.45
 pandas>=2.0
 anthropic>=2.14
 python-dotenv>=1.0
+psycopg[binary]>=3.2
+pgvector>=0.3

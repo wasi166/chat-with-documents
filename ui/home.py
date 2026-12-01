@@ -13,7 +13,7 @@ ROADMAP = [
     ("01", "Embeddings and similarity search", True),
     ("02", "Retrieval-augmented answers with an LLM", True),
     ("03", "Document chunking", True),
-    ("04", "Vector storage with Postgres + pgvector", False),
+    ("04", "Vector storage with Postgres + pgvector", True),
     ("05", "Evaluation with a golden question set", False),
     ("06", "Hybrid search (dense + BM25 with RRF)", False),
     ("07", "Reranking", False),

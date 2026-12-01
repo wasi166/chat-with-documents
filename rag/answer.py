@@ -1,8 +1,9 @@
-"""Retrieval-augmented answers (Steps 02-03): retrieve chunks, build a prompt, generate."""
+"""Retrieval-augmented answers (Steps 02-04): retrieve chunks, build a prompt, generate."""
 
 from dataclasses import dataclass
 
-from rag.chunking import Chunk
+from rag import store
+from rag.chunking import Chunk, Source
 from rag.embeddings import search
 from rag.llm import LLMResponse, generate
 
@@ -17,12 +18,6 @@ provided documents." and nothing else.
 - Keep answers short: one to three sentences."""
 
 NO_CONTEXT_ANSWER = "I don't know based on the provided documents."
-
-
-@dataclass
-class Source:
-    chunk: Chunk
-    score: float
 
 
 @dataclass
@@ -63,14 +58,20 @@ def build_prompt(question: str, sources: list[Source]) -> str:
 
 def answer(
     question: str,
-    chunks: list[Chunk],
+    chunks: list[Chunk] | None = None,
     top_k: int = 3,
     threshold: float = 0.3,
     contextual_headers: bool = True,
 ) -> RAGAnswer:
-    """The full RAG loop: retrieve the best chunks, then ask the LLM."""
+    """The full RAG loop: retrieve the best chunks, then ask the LLM.
+
+    With a list of chunks, search them in memory (Steps 02-03). Without one, search
+    the chunks stored in Postgres (Step 04), which were embedded at ingest time."""
     # 1) Retrieve.
-    sources = retrieve(question, chunks, top_k, threshold, contextual_headers)
+    if chunks is None:
+        sources = store.search(question, top_k, threshold)
+    else:
+        sources = retrieve(question, chunks, top_k, threshold, contextual_headers)
 
     # 2) Nothing relevant: answer "I don't know" without paying for an LLM call.
     if not sources:

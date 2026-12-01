@@ -12,6 +12,7 @@ pages = {
         st.Page("ui/step_01_embeddings.py", title="01 · Embeddings", icon=":material/scatter_plot:"),
         st.Page("ui/step_02_rag_answers.py", title="02 · RAG answers", icon=":material/auto_awesome:"),
         st.Page("ui/step_03_chunking.py", title="03 · Chunking", icon=":material/content_cut:"),
+        st.Page("ui/step_04_vector_store.py", title="04 · Vector store", icon=":material/database:"),
         # New steps are added here as they are built.
     ],
 }
