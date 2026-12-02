@@ -41,7 +41,7 @@ These are distances (smaller is closer), so queries are `ORDER BY embedding <=> 
 
 ## The indexing pipeline (`rag/store.py`)
 
-- **Idempotent:** a SHA-256 content hash per document. Same hash: skip (no embedding). Different: delete and re-insert **in one transaction**, so readers never see half a document.
+- **Idempotent:** a SHA-256 hash per document, covering the text, the chunk settings and the embedding model name. Hashing only the text (the first version here) was a bug: re-ingesting with new chunk settings returned "unchanged" and kept the old chunks. Same hash: skip (no embedding). Different: delete and re-insert **in one transaction**, so readers never see half a document.
 - **`ON DELETE CASCADE`:** deleting a document deletes its chunks.
 - **`embedding_model` is stored per document.** Vectors from different models live in different spaces and give meaningless scores *without any error*. Changing the model means re-embedding everything.
 - **Embed first, write second.** If embedding fails, the database is untouched.

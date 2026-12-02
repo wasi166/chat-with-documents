@@ -6,7 +6,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 CREATE TABLE IF NOT EXISTS documents (
     id              bigserial PRIMARY KEY,
     source          text NOT NULL UNIQUE,       -- "handbook.md": one row per document
-    content_hash    text NOT NULL,              -- sha256 of the text: skip unchanged documents
+    content_hash    text NOT NULL,              -- sha256 of text + chunk settings + model: skip if unchanged
     embedding_model text NOT NULL,              -- vectors from different models don't mix
     chunk_count     int  NOT NULL,
     ingested_at     timestamptz NOT NULL DEFAULT now()

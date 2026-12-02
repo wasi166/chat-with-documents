@@ -5,6 +5,7 @@ Query pipeline:     search()  embed the question only -> one SQL query
 """
 
 import hashlib
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -75,17 +76,25 @@ def _create_database() -> None:
 # --- Indexing --------------------------------------------------------------------
 
 
+def fingerprint(markdown: str, chunk_options: dict) -> str:
+    """Hash of everything that decides the stored vectors: text, chunk settings and model."""
+    parts = [markdown, chunk_options, DEFAULT_MODEL]
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
+
+
 def ingest(markdown: str, source: str, **chunk_options) -> str:
     """Store a document's chunks and vectors. Returns "added", "updated" or "unchanged".
-    Re-ingesting the same text costs one query and no embedding."""
-    content_hash = hashlib.sha256(markdown.encode()).hexdigest()
+    Re-ingesting the same text with the same settings costs one query and no embedding.
+    Options you don't pass keep their CHUNK_OPTIONS value."""
+    options = {**CHUNK_OPTIONS, **chunk_options}
+    content_hash = fingerprint(markdown, options)
     with connect() as conn:
         row = conn.execute("SELECT content_hash FROM documents WHERE source = %s", (source,)).fetchone()
         if row and row[0] == content_hash:
             return "unchanged"
 
         # The slow part happens before any write: if it fails, the database is untouched.
-        chunks = chunk_document(markdown, source, **(chunk_options or CHUNK_OPTIONS))
+        chunks = chunk_document(markdown, source, **options)
         vectors = embed([c.embedding_text for c in chunks])  # one batch
 
         # Delete + insert in one transaction: readers see the old version or the new one.
