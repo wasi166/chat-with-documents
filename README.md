@@ -29,7 +29,7 @@ Opens in the browser at http://localhost:8501. Each build step has its own page 
 - [x] **02 — Retrieval-augmented answers** with an LLM
 - [x] **03 — Document chunking** strategies
 - [x] **04 — Vector storage** with Postgres + pgvector
-- [ ] **05 — Evaluation** with a golden question set
+- [x] **05 — Evaluation** with a golden question set
 - [ ] **06 — Hybrid search** (dense + BM25 with Reciprocal Rank Fusion)
 - [ ] **07 — Reranking**
 - [ ] **08 — API with streaming responses**
@@ -46,6 +46,7 @@ ui/
   step_02_rag_answers.py
   step_03_chunking.py
   step_04_vector_store.py
+  step_05_evaluation.py
 rag/                    # core logic, reused by the UI and later the API
   embeddings.py         # embed, search, similarity, token counts
   chunking.py           # splitters (fixed, sentence, recursive, by headings) -> Chunk
@@ -53,6 +54,7 @@ rag/                    # core logic, reused by the UI and later the API
   store.py              # ingest, search, list, delete
   llm.py                # the only file that calls the LLM (API or Claude Code)
   answer.py             # retrieve -> build prompt -> generate
+  evaluation.py         # retrieval metrics, answer checks, LLM judge
 steps/
   01_embeddings/
     embeddings.py       # minimal standalone script for the concept
@@ -60,6 +62,8 @@ steps/
   02_rag_answers/
   03_chunking/
   04_vector_store/
+  05_evaluation/
 data/
   handbook.md           # sample document used from step 03 on
+  golden.json           # 30 evaluation questions with evidence (step 05)
 ```

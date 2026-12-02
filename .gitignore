@@ -6,3 +6,6 @@ __pycache__/
 .idea/
 .vscode/
 data/private/
+
+# saved evaluation runs
+steps/05_evaluation/results/
