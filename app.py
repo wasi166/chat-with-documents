@@ -14,6 +14,7 @@ pages = {
         st.Page("ui/step_03_chunking.py", title="03 · Chunking", icon=":material/content_cut:"),
         st.Page("ui/step_04_vector_store.py", title="04 · Vector store", icon=":material/database:"),
         st.Page("ui/step_05_evaluation.py", title="05 · Evaluation", icon=":material/checklist:"),
+        st.Page("ui/step_06_hybrid_search.py", title="06 · Hybrid search", icon=":material/join_inner:"),
         # New steps are added here as they are built.
     ],
 }

@@ -17,6 +17,8 @@ import numpy as np
 from rag.answer import NO_CONTEXT_ANSWER, RAGAnswer, answer, retrieve
 from rag.chunking import Chunk
 from rag.embeddings import embed
+from rag.hybrid import combine
+from rag.keyword import BM25
 from rag.llm import generate
 
 GOLDEN_PATH = Path(__file__).resolve().parents[1] / "data" / "golden.json"
@@ -33,6 +35,7 @@ class Golden:
     question: str
     evidence: list[str]  # exact phrases from the document; empty = unanswerable
     reference: str
+    source: str = "handbook.md"  # the document the question is about
 
     @property
     def answerable(self) -> bool:
@@ -44,12 +47,16 @@ def norm(text: str) -> str:
     return " ".join(text.split()).lower()
 
 
-def load_golden(document: str, path: Path = GOLDEN_PATH) -> list[Golden]:
-    """Load the questions, and fail loudly if an evidence phrase isn't in the document
-    (a typo would otherwise look like a retrieval failure)."""
+def load_golden(documents: str | dict[str, str], path: Path = GOLDEN_PATH) -> list[Golden]:
+    """Load the questions about the given documents ({source: text}; a plain string means
+    the handbook). Fails loudly if an evidence phrase isn't in its document (a typo would
+    otherwise look like a retrieval failure)."""
+    if isinstance(documents, str):
+        documents = {"handbook.md": documents}
     golden = [Golden(**row) for row in json.loads(path.read_text())]
-    body = norm(document)
-    missing = [(g.id, e) for g in golden for e in g.evidence if norm(e) not in body]
+    golden = [g for g in golden if g.source in documents]
+    bodies = {source: norm(text) for source, text in documents.items()}
+    missing = [(g.id, e) for g in golden for e in g.evidence if norm(e) not in bodies[g.source]]
     if missing:
         raise ValueError(f"Evidence not found in the document: {missing}")
     return golden
@@ -74,11 +81,29 @@ def retrieval_metrics(evidence: list[str], texts: list[str]) -> dict[str, float]
     }
 
 
-def rank(golden: list[Golden], chunks: list[Chunk], contextual_headers: bool = True) -> list[list[tuple[Chunk, float]]]:
-    """All chunks for every question, best first. The chunks are embedded only once."""
+def rank(
+    golden: list[Golden],
+    chunks: list[Chunk],
+    contextual_headers: bool = True,
+    mode: str = "dense",
+    fusion: str = "rrf",
+    rrf_k: int = 60,
+    keyword_weight: float | None = None,
+    token_options: dict | None = None,
+) -> list[list[tuple[Chunk, float]]]:
+    """Chunks for every question, best first, each with its cosine similarity (so the
+    threshold means the same in every mode). The chunks are embedded only once.
+    Keyword mode lists only chunks that share a word with the question."""
     texts = [c.embedding_text if contextual_headers else c.text for c in chunks]
     scores = embed([g.question for g in golden]) @ embed(texts).T  # questions x chunks
-    return [[(chunks[j], float(row[j])) for j in np.argsort(-row)] for row in scores]
+    bm25 = BM25(texts, **(token_options or {})) if mode != "dense" else None
+    rankings = []
+    for g, row in zip(golden, scores):
+        dense = [(int(j), float(row[j])) for j in np.argsort(-row)]
+        keyword = bm25.rank(g.question) if bm25 else []
+        order = combine(mode, dense, keyword, fusion, rrf_k, keyword_weight)
+        rankings.append([(chunks[j], float(row[j])) for j in order])
+    return rankings
 
 
 def evaluate_retrieval(golden: list[Golden], rankings: list, k: int) -> tuple[dict[str, float], dict[str, dict]]:

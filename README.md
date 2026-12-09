@@ -30,7 +30,7 @@ Opens in the browser at http://localhost:8501. Each build step has its own page 
 - [x] **03 — Document chunking** strategies
 - [x] **04 — Vector storage** with Postgres + pgvector
 - [x] **05 — Evaluation** with a golden question set
-- [ ] **06 — Hybrid search** (dense + BM25 with Reciprocal Rank Fusion)
+- [x] **06 — Hybrid search** (dense + BM25, merged by Reciprocal Rank Fusion or weighted scores)
 - [ ] **07 — Reranking**
 - [ ] **08 — API with streaming responses**
 - [ ] **09 — Conversation history and follow-up questions**
@@ -47,11 +47,14 @@ ui/
   step_03_chunking.py
   step_04_vector_store.py
   step_05_evaluation.py
+  step_06_hybrid_search.py
 rag/                    # core logic, reused by the UI and later the API
   embeddings.py         # embed, search, similarity, token counts
   chunking.py           # splitters (fixed, sentence, recursive, by headings) -> Chunk
-  schema.sql            # tables + HNSW index (Postgres + pgvector)
-  store.py              # ingest, search, list, delete
+  keyword.py            # tokenizer + BM25 keyword search
+  hybrid.py             # merge rankings: RRF and weighted score fusion
+  schema.sql            # tables, HNSW index, full-text column + GIN index
+  store.py              # ingest, dense/keyword/hybrid search, list, delete
   llm.py                # the only file that calls the LLM (API or Claude Code)
   answer.py             # retrieve -> build prompt -> generate
   evaluation.py         # retrieval metrics, answer checks, LLM judge
@@ -63,7 +66,9 @@ steps/
   03_chunking/
   04_vector_store/
   05_evaluation/
+  06_hybrid_search/
 data/
   handbook.md           # sample document used from step 03 on
-  golden.json           # 30 evaluation questions with evidence (step 05)
+  it_error_codes.md     # 28 similar error codes, the hard case for embeddings (step 06)
+  golden.json           # 46 evaluation questions with evidence (steps 05-06)
 ```

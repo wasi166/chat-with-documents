@@ -1,10 +1,12 @@
-"""Retrieval-augmented answers (Steps 02-04): retrieve chunks, build a prompt, generate."""
+"""Retrieval-augmented answers (Steps 02-06): retrieve chunks, build a prompt, generate."""
 
 from dataclasses import dataclass
 
 from rag import store
 from rag.chunking import Chunk, Source
 from rag.embeddings import search
+from rag.hybrid import combine
+from rag.keyword import BM25
 from rag.llm import LLMResponse, generate
 
 SYSTEM_PROMPT = """You answer questions about company policies using only the numbered \
@@ -35,15 +37,24 @@ def retrieve(
     top_k: int = 3,
     threshold: float = 0.3,
     contextual_headers: bool = True,
+    mode: str = "dense",
+    fusion: str = "rrf",
+    rrf_k: int = 60,
+    keyword_weight: float | None = None,
 ) -> list[Source]:
-    """Rank chunks by similarity to the question; keep the top k above the threshold.
+    """Rank chunks for the question; keep the top k above the threshold.
 
-    With contextual_headers, each chunk is embedded together with its section path
-    ("Leave > Vacation\\nUp to 5 days ..."), but the plain chunk is what we return."""
+    mode: "dense" (meaning, Steps 01-05), "keyword" (BM25) or "hybrid" (both merged,
+    by "rrf" or "weighted" fusion; see rag/hybrid.py).
+    With contextual_headers, each chunk is searched together with its section path
+    ("Leave > Vacation\nUp to 5 days ..."), but the plain chunk is what we return.
+    Source.score is always the cosine similarity, so one threshold works in every mode."""
     texts = [c.embedding_text if contextual_headers else c.text for c in chunks]
-    results = search(question, texts, top_k=top_k)
-    # r.index points back into `chunks`, so we get the Chunk with its metadata.
-    return [Source(chunks[r.index], r.score) for r in results if r.score >= threshold]
+    dense = search(question, texts, top_k=len(texts))  # every chunk, best first
+    similarity = {r.index: r.score for r in dense}  # r.index points back into `chunks`
+    keyword = BM25(texts).rank(question) if mode != "dense" else []
+    order = combine(mode, [(r.index, r.score) for r in dense], keyword, fusion, rrf_k, keyword_weight)
+    return [Source(chunks[i], similarity[i]) for i in order[:top_k] if similarity[i] >= threshold]
 
 
 def build_prompt(question: str, sources: list[Source]) -> str:
@@ -62,16 +73,19 @@ def answer(
     top_k: int = 3,
     threshold: float = 0.3,
     contextual_headers: bool = True,
+    mode: str = "dense",
+    fusion: str = "rrf",
 ) -> RAGAnswer:
     """The full RAG loop: retrieve the best chunks, then ask the LLM.
 
     With a list of chunks, search them in memory (Steps 02-03). Without one, search
-    the chunks stored in Postgres (Step 04), which were embedded at ingest time."""
+    the chunks stored in Postgres (Step 04), which were embedded at ingest time.
+    mode and fusion pick the search method (Step 06)."""
     # 1) Retrieve.
     if chunks is None:
-        sources = store.search(question, top_k, threshold)
+        sources = store.search(question, top_k, threshold, mode, fusion)
     else:
-        sources = retrieve(question, chunks, top_k, threshold, contextual_headers)
+        sources = retrieve(question, chunks, top_k, threshold, contextual_headers, mode, fusion)
 
     # 2) Nothing relevant: answer "I don't know" without paying for an LLM call.
     if not sources:

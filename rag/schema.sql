@@ -25,3 +25,9 @@ CREATE TABLE IF NOT EXISTS chunks (
 -- Approximate nearest-neighbour index. vector_cosine_ops: used by the <=> operator only.
 CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw
     ON chunks USING hnsw (embedding vector_cosine_ops);
+
+-- Step 06: keyword search. Postgres keeps the words of every chunk (stemmed, stopwords
+-- removed) in a tsvector that updates itself; the GIN index maps word -> chunks.
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS tsv tsvector
+    GENERATED ALWAYS AS (to_tsvector('english', section || ' ' || text)) STORED;
+CREATE INDEX IF NOT EXISTS chunks_tsv_gin ON chunks USING gin (tsv);

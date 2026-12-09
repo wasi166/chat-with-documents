@@ -1,7 +1,7 @@
-"""Vector storage in Postgres + pgvector (Step 04).
+"""Vector storage in Postgres + pgvector (Step 04), plus keyword search (Step 06).
 
-Indexing pipeline:  ingest()  chunk -> embed (once) -> store
-Query pipeline:     search()  embed the question only -> one SQL query
+Indexing pipeline:  ingest()  chunk -> embed (once) -> store (Postgres fills in the words)
+Query pipeline:     search()  embed the question only -> one SQL query per search method
 """
 
 import hashlib
@@ -20,6 +20,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from rag.chunking import Chunk, Source, chunk_document
 from rag.embeddings import DEFAULT_MODEL, embed
+from rag.hybrid import combine
 
 load_dotenv()
 
@@ -35,6 +36,26 @@ SELECT d.source, c.section, c.text, c.chunk_index,
 FROM chunks c
 JOIN documents d ON d.id = c.document_id
 ORDER BY c.embedding <=> %(q)s                       -- the shape the HNSW index can serve
+LIMIT %(k)s
+"""
+
+# How the question becomes a tsquery. plainto/websearch_to_tsquery join the words with
+# AND (&): every word must be in the chunk. "any" swaps the ANDs for ORs, like BM25.
+TSQUERY = {
+    "all": "websearch_to_tsquery('english', %(text)s)",
+    "any": "replace(plainto_tsquery('english', %(text)s)::text, ' & ', ' | ')::tsquery",
+}
+
+KEYWORD_SQL = """
+SELECT d.source, c.section, c.text, c.chunk_index,
+       1 - (c.embedding <=> %(q)s) AS score,          -- kept for the threshold
+       ts_rank(c.tsv, q.query) AS keyword_score
+FROM chunks c
+JOIN documents d ON d.id = c.document_id
+CROSS JOIN (SELECT {tsquery} AS query) AS q
+WHERE c.tsv @@ q.query                                -- the shape the GIN index can serve
+  AND (%(sources)s::text[] IS NULL OR d.source = ANY(%(sources)s))
+ORDER BY keyword_score DESC
 LIMIT %(k)s
 """
 
@@ -116,19 +137,63 @@ def ingest(markdown: str, source: str, **chunk_options) -> str:
 # --- Querying ----------------------------------------------------------------------
 
 
-def search(question: str, top_k: int = 3, threshold: float = 0.0) -> list[Source]:
-    """The top_k chunks closest to the question, best first, scored like Steps 01-03."""
+def search(
+    question: str,
+    top_k: int = 3,
+    threshold: float = 0.0,
+    mode: str = "dense",
+    fusion: str = "rrf",
+    candidates: int = 20,
+    rrf_k: int = 60,
+    keyword_weight: float | None = None,
+) -> list[Source]:
+    """The top_k chunks for the question, best first, scored by cosine similarity.
+
+    mode "dense": nearest vectors (Step 04). "keyword": Postgres full-text search.
+    "hybrid": the best `candidates` of each, merged in Python by RRF or weighted fusion
+    (Step 06). Keyword scores here are ts_rank, not BM25: Postgres has no BM25."""
     query_vector = embed([question])[0]  # the only embedding at query time
+    pool = top_k if mode == "dense" else max(top_k, candidates)
     with connect() as conn:
-        # ef_search = candidates HNSW keeps; fewer than top_k would cut results short.
-        # SET can't take a bound parameter; top_k is an int we control.
-        conn.execute(f"SET hnsw.ef_search = {max(40, int(top_k))}")
-        rows = conn.execute(SEARCH_SQL, {"q": query_vector, "k": top_k}).fetchall()
+        dense = _dense_rows(conn, query_vector, pool) if mode != "keyword" else []
+        keyword = _keyword_rows(conn, question, query_vector, pool) if mode != "dense" else []
+    found = {(r[0], r[3]): r for r in dense + keyword}  # (source, chunk_index) -> row
+    dense_ids = [((r[0], r[3]), r[4]) for r in dense]  # ((source, chunk_index), cosine)
+    keyword_ids = [((r[0], r[3]), r[5]) for r in keyword]  # (..., ts_rank)
+    order = combine(mode, dense_ids, keyword_ids, fusion, rrf_k, keyword_weight)
+    rows = [found[key] for key in order[:top_k]]
     return [
         Source(Chunk(text, source, section, index), float(score))
-        for source, section, text, index, score in rows
+        for source, section, text, index, score, *_ in rows
         if score >= threshold
     ]
+
+
+def keyword_search(question: str, top_k: int = 3, match: str = "any", sources: list[str] | None = None) -> list[Source]:
+    """Postgres full-text search alone. Source.score here is ts_rank, not a similarity.
+    match="all" needs every question word in the chunk; "any" needs one."""
+    query_vector = embed([question])[0]
+    with connect() as conn:
+        rows = _keyword_rows(conn, question, query_vector, top_k, match, sources)
+    return [Source(Chunk(text, source, section, index), float(rank)) for source, section, text, index, _, rank in rows]
+
+
+def _dense_rows(conn: psycopg.Connection, query_vector, k: int) -> list[tuple]:
+    # ef_search = candidates HNSW keeps; fewer than k would cut results short.
+    # SET can't take a bound parameter; k is an int we control.
+    conn.execute(f"SET hnsw.ef_search = {max(40, int(k))}")
+    return conn.execute(SEARCH_SQL, {"q": query_vector, "k": k}).fetchall()
+
+
+def _keyword_rows(conn, question, query_vector, k, match="any", sources=None) -> list[tuple]:
+    query = KEYWORD_SQL.format(tsquery=TSQUERY[match])  # our own constant, not user text
+    return conn.execute(query, {"text": question, "q": query_vector, "k": k, "sources": sources}).fetchall()
+
+
+def to_tsquery(question: str, match: str = "any") -> str:
+    """The tsquery Postgres builds from a question (to see what it searches for)."""
+    with connect() as conn:
+        return conn.execute(f"SELECT ({TSQUERY[match]})::text", {"text": question}).fetchone()[0]
 
 
 def explain_search(question: str, top_k: int = 3) -> str:
