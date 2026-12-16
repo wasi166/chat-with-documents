@@ -20,8 +20,10 @@ from rag.embeddings import embed
 from rag.hybrid import combine
 from rag.keyword import BM25
 from rag.llm import generate
+from rag.rerank import CANDIDATES, rerank_scores
 
 GOLDEN_PATH = Path(__file__).resolve().parents[1] / "data" / "golden.json"
+GOLDEN_HARD_PATH = GOLDEN_PATH.with_name("golden_hard.json")  # Step 07: several chunks look right
 
 
 # --- The golden set --------------------------------------------------------------
@@ -104,6 +106,17 @@ def rank(
         order = combine(mode, dense, keyword, fusion, rrf_k, keyword_weight)
         rankings.append([(chunks[j], float(row[j])) for j in order])
     return rankings
+
+
+def rerank_rankings(golden: list[Golden], rankings: list, candidates: int = CANDIDATES) -> list[list[tuple[Chunk, float]]]:
+    """Each question's first `candidates` chunks, reordered by the cross-encoder.
+    The scores returned are rerank scores, not cosines."""
+    out = []
+    for g, ranked in zip(golden, rankings):
+        pool = [c for c, _ in ranked[:candidates]]
+        scores = rerank_scores(g.question, [c.embedding_text for c in pool])
+        out.append([(pool[i], float(scores[i])) for i in np.argsort(-scores, kind="stable")])
+    return out
 
 
 def evaluate_retrieval(golden: list[Golden], rankings: list, k: int) -> tuple[dict[str, float], dict[str, dict]]:

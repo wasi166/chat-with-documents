@@ -31,7 +31,7 @@ Opens in the browser at http://localhost:8501. Each build step has its own page 
 - [x] **04 — Vector storage** with Postgres + pgvector
 - [x] **05 — Evaluation** with a golden question set
 - [x] **06 — Hybrid search** (dense + BM25, merged by Reciprocal Rank Fusion or weighted scores)
-- [ ] **07 — Reranking**
+- [x] **07 — Reranking** with a local cross-encoder
 - [ ] **08 — API with streaming responses**
 - [ ] **09 — Conversation history and follow-up questions**
 - [ ] **10 — Permissions, document uploads and the full app**
@@ -48,11 +48,13 @@ ui/
   step_04_vector_store.py
   step_05_evaluation.py
   step_06_hybrid_search.py
+  step_07_reranking.py
 rag/                    # core logic, reused by the UI and later the API
   embeddings.py         # embed, search, similarity, token counts
   chunking.py           # splitters (fixed, sentence, recursive, by headings) -> Chunk
   keyword.py            # tokenizer + BM25 keyword search
   hybrid.py             # merge rankings: RRF and weighted score fusion
+  rerank.py             # second stage: cross-encoder reorders the best candidates
   schema.sql            # tables, HNSW index, full-text column + GIN index
   store.py              # ingest, dense/keyword/hybrid search, list, delete
   llm.py                # the only file that calls the LLM (API or Claude Code)
@@ -67,8 +69,10 @@ steps/
   04_vector_store/
   05_evaluation/
   06_hybrid_search/
+  07_reranking/
 data/
   handbook.md           # sample document used from step 03 on
   it_error_codes.md     # 28 similar error codes, the hard case for embeddings (step 06)
   golden.json           # 46 evaluation questions with evidence (steps 05-06)
+  golden_hard.json      # 27 harder ones, where several chunks look right (step 07)
 ```

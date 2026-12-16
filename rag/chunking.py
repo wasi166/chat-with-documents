@@ -163,6 +163,7 @@ class Source:
 
     chunk: Chunk
     score: float
+    rerank_score: float | None = None  # set by rag/rerank.py (Step 07)
 
 
 def chunk_document(

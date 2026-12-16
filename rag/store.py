@@ -21,6 +21,8 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 from rag.chunking import Chunk, Source, chunk_document
 from rag.embeddings import DEFAULT_MODEL, embed
 from rag.hybrid import combine
+from rag.rerank import CANDIDATES
+from rag.rerank import rerank as rerank_sources
 
 load_dotenv()
 
@@ -143,17 +145,19 @@ def search(
     threshold: float = 0.0,
     mode: str = "dense",
     fusion: str = "rrf",
-    candidates: int = 20,
+    candidates: int = CANDIDATES,
     rrf_k: int = 60,
     keyword_weight: float | None = None,
+    rerank: bool = False,
 ) -> list[Source]:
     """The top_k chunks for the question, best first, scored by cosine similarity.
 
     mode "dense": nearest vectors (Step 04). "keyword": Postgres full-text search.
     "hybrid": the best `candidates` of each, merged in Python by RRF or weighted fusion
-    (Step 06). Keyword scores here are ts_rank, not BM25: Postgres has no BM25."""
+    (Step 06). Keyword scores here are ts_rank, not BM25: Postgres has no BM25.
+    rerank: a cross-encoder reorders the best `candidates` before the top k is cut (Step 07)."""
     query_vector = embed([question])[0]  # the only embedding at query time
-    pool = top_k if mode == "dense" else max(top_k, candidates)
+    pool = max(top_k, candidates) if rerank or mode != "dense" else top_k
     with connect() as conn:
         dense = _dense_rows(conn, query_vector, pool) if mode != "keyword" else []
         keyword = _keyword_rows(conn, question, query_vector, pool) if mode != "dense" else []
@@ -161,12 +165,14 @@ def search(
     dense_ids = [((r[0], r[3]), r[4]) for r in dense]  # ((source, chunk_index), cosine)
     keyword_ids = [((r[0], r[3]), r[5]) for r in keyword]  # (..., ts_rank)
     order = combine(mode, dense_ids, keyword_ids, fusion, rrf_k, keyword_weight)
-    rows = [found[key] for key in order[:top_k]]
-    return [
+    rows = [found[key] for key in order[: pool if rerank else top_k]]
+    sources = [
         Source(Chunk(text, source, section, index), float(score))
         for source, section, text, index, score, *_ in rows
-        if score >= threshold
     ]
+    if rerank:  # outside the `with`: no database connection is held while the model runs
+        sources = rerank_sources(question, sources, top_k)
+    return [s for s in sources if s.score >= threshold]
 
 
 def keyword_search(question: str, top_k: int = 3, match: str = "any", sources: list[str] | None = None) -> list[Source]:

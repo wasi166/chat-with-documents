@@ -135,6 +135,8 @@ The cosine threshold behaves identically in every mode: at 0.3, 2 of 3 "related"
 
 Hybrid search with **weighted fusion, BM25 weight 0.25**, is the best setting measured here (dev 1.00 / test 1.00 recall@3). It's available as `retrieve(..., mode="hybrid", fusion="weighted")`, `answer(..., mode=..., fusion=...)` and `store.search(..., mode=..., fusion=...)`. The default stays `dense` so Steps 02–05 behave as before; Step 08's API will use hybrid.
 
+**Update from Step 07:** on 9 new, harder test questions weighted fusion fell to recall@3 0.89, while dense had 1.00. With a reranker on top, all three methods score the same.
+
 **Caveat:** 38 answerable questions is small. The weight was tuned on 25. RRF is the safer choice when you have no golden set to tune with.
 
 ## Files

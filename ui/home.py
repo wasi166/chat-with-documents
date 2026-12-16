@@ -16,7 +16,7 @@ ROADMAP = [
     ("04", "Vector storage with Postgres + pgvector", True),
     ("05", "Evaluation with a golden question set", True),
     ("06", "Hybrid search (dense + BM25 with RRF)", True),
-    ("07", "Reranking", False),
+    ("07", "Reranking", True),
     ("08", "API with streaming responses", False),
     ("09", "Conversation history and follow-up questions", False),
     ("10", "Permissions, uploads and the full app", False),
