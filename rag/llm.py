@@ -28,6 +28,9 @@ BACKEND = os.environ.get("LLM_BACKEND", "api")
 # Opus that your installed Claude Code version knows about.
 DEFAULT_MODEL = "claude-opus-5-5" if BACKEND == "api" else "opus"
 
+# A smaller, faster model for small jobs such as rewriting a question (Step 09).
+FAST_MODEL = "claude-haiku-5-5" if BACKEND == "api" else "haiku"
+
 # How hard the model thinks before answering: low | medium | high | xhigh | max.
 # Answering from a handful of passages is easy, so "low" keeps it fast and cheap.
 # (API backend only; the CLI uses its own setting.)

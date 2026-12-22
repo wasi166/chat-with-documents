@@ -18,7 +18,7 @@ ROADMAP = [
     ("06", "Hybrid search (dense + BM25 with RRF)", True),
     ("07", "Reranking", True),
     ("08", "API with streaming responses", True),
-    ("09", "Conversation history and follow-up questions", False),
+    ("09", "Conversation history and follow-up questions", True),
     ("10", "Permissions, uploads and the full app", False),
 ]
 

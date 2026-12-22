@@ -31,3 +31,20 @@ CREATE INDEX IF NOT EXISTS chunks_embedding_hnsw
 ALTER TABLE chunks ADD COLUMN IF NOT EXISTS tsv tsvector
     GENERATED ALWAYS AS (to_tsvector('english', section || ' ' || text)) STORED;
 CREATE INDEX IF NOT EXISTS chunks_tsv_gin ON chunks USING gin (tsv);
+
+-- Step 09: conversations. One row in `messages` per exchange (question + answer).
+CREATE TABLE IF NOT EXISTS conversations (
+    id         uuid PRIMARY KEY DEFAULT gen_random_uuid(),   -- random: can't be guessed
+    created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS messages (
+    id              bigserial PRIMARY KEY,                    -- also the order of the turns
+    conversation_id uuid NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    question        text NOT NULL,                            -- what the user typed
+    standalone      text NOT NULL,                            -- what was searched (the rewrite)
+    answer          text NOT NULL,
+    created_at      timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS messages_conversation ON messages (conversation_id, id);

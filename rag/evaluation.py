@@ -16,6 +16,7 @@ import numpy as np
 
 from rag.answer import NO_CONTEXT_ANSWER, RAGAnswer, answer, cited_numbers, retrieve
 from rag.chunking import Chunk
+from rag.conversation import Turn
 from rag.embeddings import embed
 from rag.hybrid import combine
 from rag.keyword import BM25
@@ -23,6 +24,7 @@ from rag.llm import generate
 from rag.rerank import CANDIDATES, rerank_scores
 
 GOLDEN_PATH = Path(__file__).resolve().parents[1] / "data" / "golden.json"
+GOLDEN_CONVERSATIONS_PATH = GOLDEN_PATH.with_name("golden_conversations.json")  # Step 09: follow-ups
 GOLDEN_HARD_PATH = GOLDEN_PATH.with_name("golden_hard.json")  # Step 07: several chunks look right
 
 
@@ -62,6 +64,36 @@ def load_golden(documents: str | dict[str, str], path: Path = GOLDEN_PATH) -> li
     if missing:
         raise ValueError(f"Evidence not found in the document: {missing}")
     return golden
+
+
+@dataclass
+class Conversation:
+    """A follow-up question with the turns before it (Step 09)."""
+
+    id: str
+    split: str
+    type: str  # pronoun | shortened | switch (already standalone) | unanswerable
+    source: str
+    history: list[Turn]
+    question: str  # the follow-up as the user typed it
+    standalone: str  # how a careful person would rewrite it: the best a rewriter can do
+    evidence: list[str]
+    reference: str
+
+    @property
+    def answerable(self) -> bool:
+        return bool(self.evidence)
+
+
+def load_conversations(documents: dict[str, str], path: Path = GOLDEN_CONVERSATIONS_PATH) -> list[Conversation]:
+    rows = [Conversation(**row) for row in json.loads(path.read_text())]
+    for row in rows:
+        row.history = [Turn(**turn) for turn in row.history]
+    bodies = {source: norm(text) for source, text in documents.items()}
+    missing = [(c.id, e) for c in rows for e in c.evidence if norm(e) not in bodies[c.source]]
+    if missing:
+        raise ValueError(f"Evidence not found in the document: {missing}")
+    return rows
 
 
 # --- Retrieval ---------------------------------------------------------------------

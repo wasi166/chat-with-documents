@@ -47,7 +47,7 @@ python -m pytest
 - [x] **06 — Hybrid search** (dense + BM25, merged by Reciprocal Rank Fusion or weighted scores)
 - [x] **07 — Reranking** with a local cross-encoder
 - [x] **08 — API with streaming responses** (FastAPI, Server-Sent Events)
-- [ ] **09 — Conversation history and follow-up questions**
+- [x] **09 — Conversation history and follow-up questions** (query rewriting)
 - [ ] **10 — Permissions, document uploads and the full app**
 
 ## Structure
@@ -64,13 +64,15 @@ ui/
   step_06_hybrid_search.py
   step_07_reranking.py
   step_08_api.py        # talks to the API over HTTP only
+  step_09_chat.py       # a chat, also through the API
 api/
-  main.py               # FastAPI app: /ask, /ask/stream, /search, /documents, /health
+  main.py               # FastAPI app: /ask, /ask/stream, /conversations, /search, /documents, /health
 rag/                    # core logic, reused by the UI and the API
   embeddings.py         # embed, search, similarity, token counts
   chunking.py           # splitters (fixed, sentence, recursive, by headings) -> Chunk
   keyword.py            # tokenizer + BM25 keyword search
   hybrid.py             # merge rankings: RRF and weighted score fusion
+  conversation.py       # rewrite follow-up questions; store turns in Postgres
   rerank.py             # second stage: cross-encoder reorders the best candidates
   schema.sql            # tables, HNSW index, full-text column + GIN index
   store.py              # ingest, dense/keyword/hybrid search, list, delete
@@ -88,10 +90,12 @@ steps/
   06_hybrid_search/
   07_reranking/
   08_api/
+  09_conversations/
 tests/                  # fake LLM and database: fast and free
 data/
   handbook.md           # sample document used from step 03 on
   it_error_codes.md     # 28 similar error codes, the hard case for embeddings (step 06)
   golden.json           # 46 evaluation questions with evidence (steps 05-06)
   golden_hard.json      # 27 harder ones, where several chunks look right (step 07)
+  golden_conversations.json  # 20 follow-up questions with their history (step 09)
 ```
