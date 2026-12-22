@@ -23,6 +23,20 @@ streamlit run app.py
 
 Opens in the browser at http://localhost:8501. Each build step has its own page in the sidebar.
 
+## Run the API
+
+```bash
+uvicorn api.main:app --port 8010
+```
+
+Interactive docs at http://127.0.0.1:8010/docs. There is no login yet (step 10), so keep it on this machine.
+
+## Run the tests
+
+```bash
+python -m pytest
+```
+
 ## Roadmap
 
 - [x] **01 — Embeddings and similarity search**
@@ -32,7 +46,7 @@ Opens in the browser at http://localhost:8501. Each build step has its own page 
 - [x] **05 — Evaluation** with a golden question set
 - [x] **06 — Hybrid search** (dense + BM25, merged by Reciprocal Rank Fusion or weighted scores)
 - [x] **07 — Reranking** with a local cross-encoder
-- [ ] **08 — API with streaming responses**
+- [x] **08 — API with streaming responses** (FastAPI, Server-Sent Events)
 - [ ] **09 — Conversation history and follow-up questions**
 - [ ] **10 — Permissions, document uploads and the full app**
 
@@ -49,7 +63,10 @@ ui/
   step_05_evaluation.py
   step_06_hybrid_search.py
   step_07_reranking.py
-rag/                    # core logic, reused by the UI and later the API
+  step_08_api.py        # talks to the API over HTTP only
+api/
+  main.py               # FastAPI app: /ask, /ask/stream, /search, /documents, /health
+rag/                    # core logic, reused by the UI and the API
   embeddings.py         # embed, search, similarity, token counts
   chunking.py           # splitters (fixed, sentence, recursive, by headings) -> Chunk
   keyword.py            # tokenizer + BM25 keyword search
@@ -70,6 +87,8 @@ steps/
   05_evaluation/
   06_hybrid_search/
   07_reranking/
+  08_api/
+tests/                  # fake LLM and database: fast and free
 data/
   handbook.md           # sample document used from step 03 on
   it_error_codes.md     # 28 similar error codes, the hard case for embeddings (step 06)

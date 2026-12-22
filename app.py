@@ -16,6 +16,7 @@ pages = {
         st.Page("ui/step_05_evaluation.py", title="05 · Evaluation", icon=":material/checklist:"),
         st.Page("ui/step_06_hybrid_search.py", title="06 · Hybrid search", icon=":material/join_inner:"),
         st.Page("ui/step_07_reranking.py", title="07 · Reranking", icon=":material/swap_vert:"),
+        st.Page("ui/step_08_api.py", title="08 · API and streaming", icon=":material/stream:"),
         # New steps are added here as they are built.
     ],
 }

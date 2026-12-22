@@ -1,5 +1,7 @@
-"""Retrieval-augmented answers (Steps 02-07): retrieve chunks, build a prompt, generate."""
+"""Retrieval-augmented answers (Steps 02-08): retrieve chunks, build a prompt, generate."""
 
+import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 
 from rag import store
@@ -7,7 +9,7 @@ from rag.chunking import Chunk, Source
 from rag.embeddings import search
 from rag.hybrid import combine
 from rag.keyword import BM25
-from rag.llm import LLMResponse, generate
+from rag.llm import LLMResponse, TextStream, generate, stream
 from rag.rerank import CANDIDATES
 from rag.rerank import rerank as rerank_sources
 
@@ -97,6 +99,11 @@ def answer(
     else:
         sources = retrieve(question, chunks, top_k, threshold, contextual_headers, mode, fusion, rerank=rerank)
 
+    return answer_from(question, sources)
+
+
+def answer_from(question: str, sources: list[Source]) -> RAGAnswer:
+    """Steps 2 and 3 of the loop: ask the LLM about sources that were already found."""
     # 2) Nothing relevant: answer "I don't know" without paying for an LLM call.
     if not sources:
         return RAGAnswer(question, NO_CONTEXT_ANSWER, [], "", None)
@@ -105,3 +112,32 @@ def answer(
     prompt = build_prompt(question, sources)
     reply = generate(SYSTEM_PROMPT, prompt)
     return RAGAnswer(question, reply.text, sources, prompt, reply)
+
+
+class AnswerStream:
+    """answer_from(), but the text arrives in pieces: loop over it, then read `result`."""
+
+    def __init__(self, question: str, sources: list[Source]):
+        self.question, self.sources = question, sources
+        self.result: RAGAnswer | None = None  # set when the answer is complete
+        self._prompt = build_prompt(question, sources) if sources else ""
+        self._llm: TextStream | None = stream(SYSTEM_PROMPT, self._prompt) if sources else None
+
+    def __iter__(self) -> Iterator[str]:
+        if self._llm is None:  # nothing relevant: no LLM call
+            self.result = RAGAnswer(self.question, NO_CONTEXT_ANSWER, [], "", None)
+            yield NO_CONTEXT_ANSWER
+            return
+        yield from self._llm
+        reply = self._llm.response
+        self.result = RAGAnswer(self.question, reply.text, self.sources, self._prompt, reply)
+
+    def close(self) -> None:
+        """Stop the LLM. Safe to call from another thread, more than once, or after the end."""
+        if self._llm:
+            self._llm.close()
+
+
+def cited_numbers(text: str) -> set[int]:
+    """The passage numbers an answer cites. Needs the whole text: a stream can split "[1]"."""
+    return {int(n) for n in re.findall(r"\[(\d+)\]", text)}

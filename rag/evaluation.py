@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from rag.answer import NO_CONTEXT_ANSWER, RAGAnswer, answer, retrieve
+from rag.answer import NO_CONTEXT_ANSWER, RAGAnswer, answer, cited_numbers, retrieve
 from rag.chunking import Chunk
 from rag.embeddings import embed
 from rag.hybrid import combine
@@ -153,10 +153,6 @@ def threshold_sweep(golden: list[Golden], rankings: list, k: int, thresholds: li
 
 
 # --- Answers: checks code can do ----------------------------------------------------
-
-
-def cited_numbers(text: str) -> set[int]:
-    return {int(n) for n in re.findall(r"\[(\d+)\]", text)}
 
 
 def abstained(text: str) -> bool:

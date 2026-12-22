@@ -1,5 +1,6 @@
 """Embeddings and similarity search (Step 01)."""
 
+import threading
 from dataclasses import dataclass
 from functools import lru_cache
 
@@ -7,6 +8,7 @@ import numpy as np
 from sentence_transformers import SentenceTransformer
 
 DEFAULT_MODEL = "all-MiniLM-L6-v2"
+_lock = threading.Lock()  # one thread at a time: the API (Step 08) answers several at once
 
 
 @dataclass
@@ -25,7 +27,8 @@ def load_model(model_name: str = DEFAULT_MODEL) -> SentenceTransformer:
 
 def embed(texts: list[str], model_name: str = DEFAULT_MODEL) -> np.ndarray:
     """Turn texts into unit-length vectors, shape (len(texts), dimensions)."""
-    return load_model(model_name).encode(texts, normalize_embeddings=True)
+    with _lock:
+        return load_model(model_name).encode(texts, normalize_embeddings=True)
 
 
 def search(
