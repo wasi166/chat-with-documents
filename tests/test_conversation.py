@@ -42,7 +42,7 @@ class Fake:
         self.searched.append(question)
         return SOURCES
 
-    def get_turns(self, conversation_id, limit=3):
+    def get_turns(self, conversation_id, limit=3, user_id=None):
         if conversation_id not in self.turns:
             raise ConversationNotFound(conversation_id)
         return self.turns[conversation_id][-limit:] if limit else self.turns[conversation_id]
@@ -167,8 +167,8 @@ def test_unknown_conversation_is_404_before_any_work(client, fake, path):
 
 
 def test_conversation_endpoints(client, fake, monkeypatch):
-    monkeypatch.setattr(conversation, "start_conversation", lambda: ID)
-    monkeypatch.setattr(conversation, "delete_conversation", lambda i: i == ID)
+    monkeypatch.setattr(conversation, "start_conversation", lambda user_id=None: ID)
+    monkeypatch.setattr(conversation, "delete_conversation", lambda i, user_id=None: i == ID)
     fake.turns[ID] = list(HISTORY)
     assert client.post("/conversations").json() == {"conversation_id": ID, "turns": []}
     assert client.get(f"/conversations/{ID}").json()["turns"] == [{"question": HISTORY[0].question, "answer": HISTORY[0].answer}]

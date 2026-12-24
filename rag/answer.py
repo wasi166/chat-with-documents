@@ -75,13 +75,19 @@ def retrieve(
     return [s for s in sources if s.score >= threshold]
 
 
+def as_data(text: str) -> str:
+    """Escape < and >, so document text can't close the <passages> tag (Step 10: anyone
+    can upload a document now)."""
+    return text.replace("<", "&lt;").replace(">", "&gt;")
+
+
 def build_prompt(question: str, sources: list[Source], history: str = "") -> str:
     """Number the passages so the model can cite them, then append the question.
     history: earlier turns, already formatted (rag/conversation.py), or ""."""
     passages = []
     for i, source in enumerate(sources, start=1):
-        label = f"({source.chunk.section})\n" if source.chunk.section else ""
-        passages.append(f"[{i}] {label}{source.chunk.text}")
+        label = f"({as_data(source.chunk.section)})\n" if source.chunk.section else ""
+        passages.append(f"[{i}] {label}{as_data(source.chunk.text)}")
     joined = "\n\n".join(passages)
     before = f"{history}\n\n" if history else ""
     return f"{before}<passages>\n{joined}\n</passages>\n\nQuestion: {question}"

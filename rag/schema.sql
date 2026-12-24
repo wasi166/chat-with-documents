@@ -5,7 +5,7 @@ CREATE EXTENSION IF NOT EXISTS vector;
 
 CREATE TABLE IF NOT EXISTS documents (
     id              bigserial PRIMARY KEY,
-    source          text NOT NULL UNIQUE,       -- "handbook.md": one row per document
+    source          text NOT NULL,              -- "handbook.md" (unique per owner, see Step 10)
     content_hash    text NOT NULL,              -- sha256 of text + chunk settings + model: skip if unchanged
     embedding_model text NOT NULL,              -- vectors from different models don't mix
     chunk_count     int  NOT NULL,
@@ -48,3 +48,42 @@ CREATE TABLE IF NOT EXISTS messages (
 );
 
 CREATE INDEX IF NOT EXISTS messages_conversation ON messages (conversation_id, id);
+
+-- Step 10: who is asking, and what they may see.
+CREATE TABLE IF NOT EXISTS users (
+    id            bigserial PRIMARY KEY,
+    username      text NOT NULL UNIQUE,
+    password_hash text NOT NULL,                              -- scrypt, never the password itself
+    created_at    timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS teams (
+    id   bigserial PRIMARY KEY,
+    name text NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS memberships (
+    user_id bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    team_id bigint NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, team_id)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash text PRIMARY KEY,                              -- sha256 of the token: a stolen table logs nobody in
+    user_id    bigint NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at timestamptz NOT NULL
+);
+
+-- A document has an owner and a visibility. Rows from before Step 10 have no owner and
+-- are visible to everyone.
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS owner_id bigint REFERENCES users(id) ON DELETE CASCADE;
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS team_id bigint REFERENCES teams(id);
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS visibility text NOT NULL DEFAULT 'everyone'
+    CHECK (visibility IN ('private', 'team', 'everyone'));
+
+-- A name is now unique per owner, not in the whole database: otherwise anyone could
+-- replace someone else's "salaries.md" by uploading a file with the same name.
+ALTER TABLE documents DROP CONSTRAINT IF EXISTS documents_source_key;
+CREATE UNIQUE INDEX IF NOT EXISTS documents_owner_source ON documents (COALESCE(owner_id, 0), source);
+
+ALTER TABLE conversations ADD COLUMN IF NOT EXISTS user_id bigint REFERENCES users(id) ON DELETE CASCADE;

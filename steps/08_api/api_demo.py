@@ -24,6 +24,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))  # so `rag` and `api` can be imported when run as a script
 
+from api.client import login  # noqa: E402
+
 PORT = 8008
 URL = f"http://127.0.0.1:{PORT}"
 QUESTIONS = [
@@ -92,6 +94,7 @@ with server() as (process, seconds), httpx2.Client(base_url=URL, timeout=200) as
     print(f"Server ready after {seconds:.1f} s (both models loaded): {health}")
     if not health["database"]:
         sys.exit("Postgres isn't reachable. Start Postgres.app and check DATABASE_URL in .env.")
+    client.headers.update(login(URL))  # since Step 10 the API needs a login: the demo user "sara"
 
     # --- 1. Plain requests ------------------------------------------------------------------
     print("\n=== 1. /search: what an answer would be based on ===")

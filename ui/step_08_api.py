@@ -6,6 +6,8 @@ import httpx2
 import pandas as pd
 import streamlit as st
 
+from api.client import login
+
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8010")
 EXAMPLES = [
     "If I quit, do I get money for time off I never took?",
@@ -70,6 +72,16 @@ if not health["database"]:
     st.stop()
 st.success(f"API running at {API_URL} (LLM backend: {health['llm_backend']}). Test page: {API_URL}/docs")
 
+# Since Step 10 the API needs a login: this page uses the demo account "sara".
+try:
+    if "demo_headers" not in st.session_state or httpx2.get(
+            f"{API_URL}/me", headers=st.session_state.demo_headers, timeout=10).status_code != 200:
+        st.session_state.demo_headers = login(API_URL)
+except RuntimeError as error:
+    st.error(str(error))
+    st.stop()
+HEADERS = st.session_state.demo_headers
+
 # --- Ask ------------------------------------------------------------------------------------
 example = st.selectbox("Examples", EXAMPLES)
 question = st.text_input("Question", value=example, max_chars=1000)
@@ -85,7 +97,7 @@ if st.button("Ask", type="primary", disabled=not question.strip(), help="Calls t
         if streaming:
             sources_box, answer_box = st.empty(), st.empty()
             text, log, result = "", [], None
-            with httpx2.stream("POST", f"{API_URL}/ask/stream", json=body, timeout=200) as response:
+            with httpx2.stream("POST", f"{API_URL}/ask/stream", json=body, headers=HEADERS, timeout=200) as response:
                 if response.status_code != 200:
                     response.read()
                     st.error(f"{response.status_code}: {response.json()['detail']}")
@@ -109,7 +121,7 @@ if st.button("Ask", type="primary", disabled=not question.strip(), help="Calls t
                 st.stop()
         else:
             with st.spinner("Waiting for the whole answer..."):
-                response = httpx2.post(f"{API_URL}/ask", json=body, timeout=200)
+                response = httpx2.post(f"{API_URL}/ask", json=body, headers=HEADERS, timeout=200)
             if response.status_code != 200:
                 st.error(f"{response.status_code}: {response.json()['detail']}")
                 st.stop()

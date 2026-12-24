@@ -1,0 +1,48 @@
+{
+  "note": "Demo accounts for local use only. Never reuse these passwords.",
+  "users": [
+    {
+      "username": "sara",
+      "teams": [
+        "hr"
+      ],
+      "role": "HR",
+      "password": "sara-bb834369"
+    },
+    {
+      "username": "ali",
+      "teams": [
+        "engineering"
+      ],
+      "role": "Engineering",
+      "password": "ali-09c07f39"
+    },
+    {
+      "username": "omar",
+      "teams": [
+        "it"
+      ],
+      "role": "IT",
+      "password": "omar-61f0d475"
+    }
+  ],
+  "documents": [
+    {
+      "file": "salaries.md",
+      "owner": "sara",
+      "visibility": "team",
+      "team": "hr"
+    },
+    {
+      "file": "it_admin_runbook.md",
+      "owner": "omar",
+      "visibility": "team",
+      "team": "it"
+    },
+    {
+      "file": "ali_notes.md",
+      "owner": "ali",
+      "visibility": "private"
+    }
+  ]
+}

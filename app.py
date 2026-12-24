@@ -18,7 +18,7 @@ pages = {
         st.Page("ui/step_07_reranking.py", title="07 · Reranking", icon=":material/swap_vert:"),
         st.Page("ui/step_08_api.py", title="08 · API and streaming", icon=":material/stream:"),
         st.Page("ui/step_09_chat.py", title="09 · Chat with follow-ups", icon=":material/chat:"),
-        # New steps are added here as they are built.
+        st.Page("ui/step_10_app.py", title="10 · The full app", icon=":material/lock:"),
     ],
 }
 

@@ -137,6 +137,8 @@ if "--chat" in sys.argv:
 
     import httpx2
 
+    from api.client import login
+
     URL = "http://127.0.0.1:8009"
     process = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "api.main:app", "--port", "8009", "--log-level", "critical"],
@@ -170,6 +172,7 @@ if "--chat" in sys.argv:
             except httpx2.TransportError:
                 time.sleep(0.2)
         with httpx2.Client(base_url=URL, timeout=200) as client:
+            client.headers.update(login(URL))  # since Step 10 the API needs a login: the demo user "sara"
             conversation_id = client.post("/conversations").json()["conversation_id"]
             for question in CHAT:
                 start, seen = time.perf_counter(), {}

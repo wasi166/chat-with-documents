@@ -19,7 +19,7 @@ ROADMAP = [
     ("07", "Reranking", True),
     ("08", "API with streaming responses", True),
     ("09", "Conversation history and follow-up questions", True),
-    ("10", "Permissions, uploads and the full app", False),
+    ("10", "Permissions, uploads and the full app", True),
 ]
 
 for number, title, done in ROADMAP:

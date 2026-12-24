@@ -86,17 +86,22 @@ class ConversationNotFound(LookupError):
     pass
 
 
-def start_conversation() -> str:
+# Step 10: a conversation belongs to the user who started it. With user_id, someone
+# else's conversation looks exactly like one that doesn't exist.
+MINE = "id = %s AND (%s::bigint IS NULL OR user_id = %s)"
+
+
+def start_conversation(user_id: int | None = None) -> str:
     """A new, empty conversation. The id is random, so it can't be guessed."""
     with store.connect() as conn:
-        return str(conn.execute("INSERT INTO conversations DEFAULT VALUES RETURNING id").fetchone()[0])
+        return str(conn.execute("INSERT INTO conversations (user_id) VALUES (%s) RETURNING id", (user_id,)).fetchone()[0])
 
 
-def get_turns(conversation_id: str, limit: int | None = WINDOW) -> list[Turn]:
+def get_turns(conversation_id: str, limit: int | None = WINDOW, user_id: int | None = None) -> list[Turn]:
     """The last `limit` exchanges, oldest first (None = all of them)."""
     key = _as_uuid(conversation_id)
     with store.connect() as conn:
-        if not conn.execute("SELECT 1 FROM conversations WHERE id = %s", (key,)).fetchone():
+        if not conn.execute(f"SELECT 1 FROM conversations WHERE {MINE}", (key, user_id, user_id)).fetchone():
             raise ConversationNotFound(conversation_id)
         rows = conn.execute(
             "SELECT question, answer FROM messages WHERE conversation_id = %s ORDER BY id DESC LIMIT %s",
@@ -113,10 +118,12 @@ def add_turn(conversation_id: str, question: str, standalone: str, answer: str) 
         )
 
 
-def delete_conversation(conversation_id: str) -> bool:
+def delete_conversation(conversation_id: str, user_id: int | None = None) -> bool:
     """Delete a conversation and (by cascade) its messages. True if it existed."""
     with store.connect() as conn:
-        return conn.execute("DELETE FROM conversations WHERE id = %s", (_as_uuid(conversation_id),)).rowcount > 0
+        return conn.execute(
+            f"DELETE FROM conversations WHERE {MINE}", (_as_uuid(conversation_id), user_id, user_id)
+        ).rowcount > 0
 
 
 def _as_uuid(conversation_id: str) -> uuid.UUID:

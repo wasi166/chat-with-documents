@@ -5,6 +5,8 @@ import httpx2
 import pandas as pd
 import streamlit as st
 
+from api.client import login
+
 API_URL = os.environ.get("API_URL", "http://127.0.0.1:8010")
 
 st.title("09 · Chat with follow-ups")
@@ -64,13 +66,23 @@ if not health["database"]:
     st.error("The API is running but can't reach Postgres. Start Postgres.app and reload this page.")
     st.stop()
 
+# Since Step 10 the API needs a login: this page uses the demo account "sara".
+try:
+    if "demo_headers" not in st.session_state or httpx2.get(
+            f"{API_URL}/me", headers=st.session_state.demo_headers, timeout=10).status_code != 200:
+        st.session_state.demo_headers = login(API_URL)
+except RuntimeError as error:
+    st.error(str(error))
+    st.stop()
+HEADERS = st.session_state.demo_headers
+
 # --- The conversation so far -----------------------------------------------------------------
 if "chat_id" not in st.session_state:
-    st.session_state.chat_id = httpx2.post(f"{API_URL}/conversations", timeout=10).json()["conversation_id"]
+    st.session_state.chat_id = httpx2.post(f"{API_URL}/conversations", headers=HEADERS, timeout=10).json()["conversation_id"]
     st.session_state.chat = []  # what this page shows: {question, answer, searched, sources}
 
 if st.button("New conversation", disabled=not st.session_state.chat):
-    httpx2.delete(f"{API_URL}/conversations/{st.session_state.chat_id}", timeout=10)
+    httpx2.delete(f"{API_URL}/conversations/{st.session_state.chat_id}", headers=HEADERS, timeout=10)
     del st.session_state.chat_id
     st.rerun()
 
@@ -89,7 +101,7 @@ if question := st.chat_input("Ask about the handbook or an error code", max_char
         text, searched, sources, result = "", None, [], None
         body = {"question": question, "conversation_id": st.session_state.chat_id}
         try:
-            with httpx2.stream("POST", f"{API_URL}/ask/stream", json=body, timeout=200) as response:
+            with httpx2.stream("POST", f"{API_URL}/ask/stream", json=body, headers=HEADERS, timeout=200) as response:
                 if response.status_code != 200:
                     response.read()
                     st.error(f"{response.status_code}: {response.json()['detail']}")

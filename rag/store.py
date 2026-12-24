@@ -1,17 +1,24 @@
-"""Vector storage in Postgres + pgvector (Step 04), plus keyword search (Step 06).
+"""Vector storage in Postgres + pgvector (Step 04), plus keyword search (Step 06)
+and permissions (Step 10).
 
 Indexing pipeline:  ingest()  chunk -> embed (once) -> store (Postgres fills in the words)
 Query pipeline:     search()  embed the question only -> one SQL query per search method
+
+Permissions: pass `user` (rag.auth.User) and every query only looks at documents that
+user may see. Without a user nothing is filtered: that is for the step scripts and the
+step pages, which run on your own machine. The API always passes one.
 """
 
 import hashlib
 import json
 import os
 import re
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+import numpy as np
 import psycopg
 from dotenv import load_dotenv
 from pgvector.psycopg import register_vector
@@ -34,12 +41,18 @@ CHUNK_OPTIONS = {"strategy": "sentence", "max_chars": 300, "by_headings": True}
 
 SEARCH_SQL = """
 SELECT d.source, c.section, c.text, c.chunk_index,
-       1 - (c.embedding <=> %(q)s) AS score          -- cosine distance -> similarity
+       1 - (c.embedding <=> %(q)s) AS score,         -- cosine distance -> similarity
+       c.id
 FROM chunks c
 JOIN documents d ON d.id = c.document_id
-ORDER BY c.embedding <=> %(q)s                       -- the shape the HNSW index can serve
+{where}ORDER BY {order}
 LIMIT %(k)s
 """
+
+NEAREST = "c.embedding <=> %(q)s"  # the shape the HNSW index can serve
+# The same order, written so that the index can NOT serve it: Postgres then compares the
+# question with every chunk it is allowed to look at. Exact, and fast while those are few.
+NEAREST_EXACT = "(c.embedding <=> %(q)s) + 0"
 
 # How the question becomes a tsquery. plainto/websearch_to_tsquery join the words with
 # AND (&): every word must be in the chunk. "any" swaps the ANDs for ORs, like BM25.
@@ -51,15 +64,33 @@ TSQUERY = {
 KEYWORD_SQL = """
 SELECT d.source, c.section, c.text, c.chunk_index,
        1 - (c.embedding <=> %(q)s) AS score,          -- kept for the threshold
-       ts_rank(c.tsv, q.query) AS keyword_score
+       ts_rank(c.tsv, q.query) AS keyword_score,
+       c.id
 FROM chunks c
 JOIN documents d ON d.id = c.document_id
 CROSS JOIN (SELECT {tsquery} AS query) AS q
 WHERE c.tsv @@ q.query                                -- the shape the GIN index can serve
   AND (%(sources)s::text[] IS NULL OR d.source = ANY(%(sources)s))
-ORDER BY keyword_score DESC
+{visible}ORDER BY keyword_score DESC
 LIMIT %(k)s
 """
+
+# Step 10: the documents a user may see. It is part of the WHERE clause, so a forbidden
+# chunk never leaves the database: "everyone" documents, the user's own, and "team"
+# documents of a team the user is in. A private document is visible to its owner only.
+VISIBLE = """(d.visibility = 'everyone' OR d.owner_id = %(user_id)s
+       OR (d.visibility = 'team' AND d.team_id = ANY(%(team_ids)s)))"""
+
+EMBED_BATCH = 64  # chunks embedded per model call during ingest
+
+# A user who can see at most this many chunks is searched exactly, without the vector
+# index. The index picks its nearest chunks *before* the permission filter runs, so for
+# someone who may see only a small part of the database most of its picks are thrown away.
+EXACT_LIMIT = 10_000
+
+
+def _viewer(user) -> dict:
+    return {"user_id": user.id, "team_ids": list(user.team_ids)} if user is not None else {}
 
 
 # --- Connecting ----------------------------------------------------------------
@@ -105,27 +136,52 @@ def fingerprint(markdown: str, chunk_options: dict) -> str:
     return hashlib.sha256(json.dumps(parts, sort_keys=True).encode()).hexdigest()
 
 
-def ingest(markdown: str, source: str, **chunk_options) -> str:
+def ingest(
+    markdown: str,
+    source: str,
+    *,
+    owner_id: int | None = None,
+    visibility: str = "everyone",
+    team_id: int | None = None,
+    **chunk_options,
+) -> str:
     """Store a document's chunks and vectors. Returns "added", "updated" or "unchanged".
     Re-ingesting the same text with the same settings costs one query and no embedding.
-    Options you don't pass keep their CHUNK_OPTIONS value."""
+    Options you don't pass keep their CHUNK_OPTIONS value.
+
+    owner_id, visibility ("private", "team", "everyone") and team_id say who may find it
+    (Step 10). The same name under another owner is a different document."""
+    if visibility == "team" and team_id is None:
+        raise ValueError("a team document needs a team")
+    team_id = team_id if visibility == "team" else None
     options = {**CHUNK_OPTIONS, **chunk_options}
     content_hash = fingerprint(markdown, options)
     with connect() as conn:
-        row = conn.execute("SELECT content_hash FROM documents WHERE source = %s", (source,)).fetchone()
+        row = conn.execute(
+            "SELECT content_hash, id FROM documents WHERE source = %s AND owner_id IS NOT DISTINCT FROM %s",
+            (source, owner_id),  # IS NOT DISTINCT FROM: like =, but NULL matches NULL
+        ).fetchone()
         if row and row[0] == content_hash:
+            conn.execute("UPDATE documents SET visibility = %s, team_id = %s WHERE id = %s", (visibility, team_id, row[1]))
             return "unchanged"
 
         # The slow part happens before any write: if it fails, the database is untouched.
         chunks = chunk_document(markdown, source, **options)
-        vectors = embed([c.embedding_text for c in chunks])  # one batch
+        # In batches, not one call: the model answers one caller at a time, and a single
+        # call for a large upload would make every search wait until it is finished.
+        texts, batches = [c.embedding_text for c in chunks], []
+        for i in range(0, len(texts), EMBED_BATCH):
+            batches.append(embed(texts[i : i + EMBED_BATCH]))
+            time.sleep(0.001)  # let a waiting search take the model before the next batch
+        vectors = np.concatenate(batches)
 
         # Delete + insert in one transaction: readers see the old version or the new one.
-        conn.execute("DELETE FROM documents WHERE source = %s", (source,))  # cascades to chunks
+        if row:
+            conn.execute("DELETE FROM documents WHERE id = %s", (row[1],))  # cascades to chunks
         doc_id = conn.execute(
-            """INSERT INTO documents (source, content_hash, embedding_model, chunk_count)
-               VALUES (%s, %s, %s, %s) RETURNING id""",
-            (source, content_hash, DEFAULT_MODEL, len(chunks)),
+            """INSERT INTO documents (source, content_hash, embedding_model, chunk_count, owner_id, visibility, team_id)
+               VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id""",
+            (source, content_hash, DEFAULT_MODEL, len(chunks), owner_id, visibility, team_id),
         ).fetchone()[0]
         with conn.cursor() as cur:
             cur.executemany(
@@ -149,8 +205,10 @@ def search(
     rrf_k: int = 60,
     keyword_weight: float | None = None,
     rerank: bool = False,
+    user=None,
 ) -> list[Source]:
     """The top_k chunks for the question, best first, scored by cosine similarity.
+    user: only search what this user may see (Step 10). None = everything.
 
     mode "dense": nearest vectors (Step 04). "keyword": Postgres full-text search.
     "hybrid": the best `candidates` of each, merged in Python by RRF or weighted fusion
@@ -159,11 +217,11 @@ def search(
     query_vector = embed([question])[0]  # the only embedding at query time
     pool = max(top_k, candidates) if rerank or mode != "dense" else top_k
     with connect() as conn:
-        dense = _dense_rows(conn, query_vector, pool) if mode != "keyword" else []
-        keyword = _keyword_rows(conn, question, query_vector, pool) if mode != "dense" else []
-    found = {(r[0], r[3]): r for r in dense + keyword}  # (source, chunk_index) -> row
-    dense_ids = [((r[0], r[3]), r[4]) for r in dense]  # ((source, chunk_index), cosine)
-    keyword_ids = [((r[0], r[3]), r[5]) for r in keyword]  # (..., ts_rank)
+        dense = _dense_rows(conn, query_vector, pool, user) if mode != "keyword" else []
+        keyword = _keyword_rows(conn, question, query_vector, pool, user=user) if mode != "dense" else []
+    found = {r[-1]: r for r in dense + keyword}  # chunk id -> row
+    dense_ids = [(r[-1], r[4]) for r in dense]  # (chunk id, cosine)
+    keyword_ids = [(r[-1], r[5]) for r in keyword]  # (chunk id, ts_rank)
     order = combine(mode, dense_ids, keyword_ids, fusion, rrf_k, keyword_weight)
     rows = [found[key] for key in order[: pool if rerank else top_k]]
     sources = [
@@ -175,25 +233,39 @@ def search(
     return [s for s in sources if s.score >= threshold]
 
 
-def keyword_search(question: str, top_k: int = 3, match: str = "any", sources: list[str] | None = None) -> list[Source]:
+def keyword_search(
+    question: str, top_k: int = 3, match: str = "any", sources: list[str] | None = None, user=None
+) -> list[Source]:
     """Postgres full-text search alone. Source.score here is ts_rank, not a similarity.
     match="all" needs every question word in the chunk; "any" needs one."""
     query_vector = embed([question])[0]
     with connect() as conn:
-        rows = _keyword_rows(conn, question, query_vector, top_k, match, sources)
-    return [Source(Chunk(text, source, section, index), float(rank)) for source, section, text, index, _, rank in rows]
+        rows = _keyword_rows(conn, question, query_vector, top_k, match, sources, user)
+    return [Source(Chunk(text, source, section, index), float(rank)) for source, section, text, index, _, rank, _ in rows]
 
 
-def _dense_rows(conn: psycopg.Connection, query_vector, k: int) -> list[tuple]:
+def _dense_rows(conn: psycopg.Connection, query_vector, k: int, user=None) -> list[tuple]:
     # ef_search = candidates HNSW keeps; fewer than k would cut results short.
     # SET can't take a bound parameter; k is an int we control.
     conn.execute(f"SET hnsw.ef_search = {max(40, int(k))}")
-    return conn.execute(SEARCH_SQL, {"q": query_vector, "k": k}).fetchall()
+    if user is None:
+        return conn.execute(SEARCH_SQL.format(where="", order=NEAREST), {"q": query_vector, "k": k}).fetchall()
+
+    where, params = f"WHERE {VISIBLE}\n", {"q": query_vector, "k": k, **_viewer(user)}
+    visible = conn.execute(f"SELECT COALESCE(sum(d.chunk_count), 0) FROM documents d WHERE {VISIBLE}", params).fetchone()[0]
+    if visible > EXACT_LIMIT:
+        rows = conn.execute(SEARCH_SQL.format(where=where, order=NEAREST), params).fetchall()
+        if len(rows) >= min(k, visible):
+            return rows
+        # The index came back short: too many of its picks were other people's chunks.
+    return conn.execute(SEARCH_SQL.format(where=where, order=NEAREST_EXACT), params).fetchall()
 
 
-def _keyword_rows(conn, question, query_vector, k, match="any", sources=None) -> list[tuple]:
-    query = KEYWORD_SQL.format(tsquery=TSQUERY[match])  # our own constant, not user text
-    return conn.execute(query, {"text": question, "q": query_vector, "k": k, "sources": sources}).fetchall()
+def _keyword_rows(conn, question, query_vector, k, match="any", sources=None, user=None) -> list[tuple]:
+    # The format() values are our own constants, never user text.
+    query = KEYWORD_SQL.format(tsquery=TSQUERY[match], visible=f"  AND {VISIBLE}\n" if user is not None else "")
+    params = {"text": question, "q": query_vector, "k": k, "sources": sources, **_viewer(user)}
+    return conn.execute(query, params).fetchall()
 
 
 def to_tsquery(question: str, match: str = "any") -> str:
@@ -206,7 +278,7 @@ def explain_search(question: str, top_k: int = 3) -> str:
     """Postgres's plan for the search query: shows whether the HNSW index is used."""
     query_vector = embed([question])[0]
     with connect() as conn:
-        rows = conn.execute("EXPLAIN " + SEARCH_SQL, {"q": query_vector, "k": top_k}).fetchall()
+        rows = conn.execute("EXPLAIN " + SEARCH_SQL.format(where="", order=NEAREST), {"q": query_vector, "k": top_k}).fetchall()
     plan = "\n".join(r[0] for r in rows)
     return re.sub(r"'\[[^\]]*\]'::vector", "'[...384 numbers...]'::vector", plan)  # shorten the vector
 
@@ -220,17 +292,55 @@ class DocumentInfo:
     chunk_count: int
     embedding_model: str
     ingested_at: datetime
+    id: int = 0
+    visibility: str = "everyone"
+    owner: str | None = None  # username; None for documents from before Step 10
+    team: str | None = None
+    mine: bool = False
 
 
-def list_documents() -> list[DocumentInfo]:
+def list_documents(user=None) -> list[DocumentInfo]:
+    """The documents `user` may see (None = all of them)."""
+    where = f"WHERE {VISIBLE}" if user is not None else ""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT source, chunk_count, embedding_model, ingested_at FROM documents ORDER BY source"
+            f"""SELECT d.source, d.chunk_count, d.embedding_model, d.ingested_at, d.id, d.visibility,
+                       u.username, t.name, COALESCE(d.owner_id = %(me)s::bigint, false)
+                FROM documents d
+                LEFT JOIN users u ON u.id = d.owner_id
+                LEFT JOIN teams t ON t.id = d.team_id
+                {where}
+                ORDER BY d.source, d.id""",
+            {"me": user.id if user is not None else None, **_viewer(user)},
         ).fetchall()
     return [DocumentInfo(*row) for row in rows]
 
 
-def delete_document(source: str) -> bool:
-    """Delete a document and (by cascade) its chunks. True if it existed."""
+def delete_document(source: str, owner_id: int | None = None) -> bool:
+    """Delete a document and (by cascade) its chunks. True if it existed.
+    Without an owner this means a document from before Step 10 (one with no owner)."""
     with connect() as conn:
-        return conn.execute("DELETE FROM documents WHERE source = %s", (source,)).rowcount > 0
+        return conn.execute(
+            "DELETE FROM documents WHERE source = %s AND owner_id IS NOT DISTINCT FROM %s", (source, owner_id)
+        ).rowcount > 0
+
+
+def delete_owned(document_id: int, user) -> bool:
+    """Delete a document if `user` owns it. False if it doesn't exist *or* isn't theirs:
+    the caller can't tell which, so it can't be used to find out what exists."""
+    with connect() as conn:
+        return conn.execute(
+            "DELETE FROM documents WHERE id = %s AND owner_id = %s", (document_id, user.id)
+        ).rowcount > 0
+
+
+def set_visibility(document_id: int, user, visibility: str, team_id: int | None = None) -> bool:
+    """Change who may see a document `user` owns. False if it isn't theirs. Takes effect
+    on the very next search: there is nothing to re-index."""
+    if visibility == "team" and team_id is None:
+        raise ValueError("a team document needs a team")
+    with connect() as conn:
+        return conn.execute(
+            "UPDATE documents SET visibility = %s, team_id = %s WHERE id = %s AND owner_id = %s",
+            (visibility, team_id if visibility == "team" else None, document_id, user.id),
+        ).rowcount > 0
