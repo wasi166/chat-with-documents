@@ -1,4 +1,4 @@
-"""Demo users, teams and restricted documents (Step 10).
+"""The sample documents, demo users, teams and restricted documents (Step 10).
 
 Run (from the project root):  python -m rag.seed
 
@@ -12,6 +12,7 @@ from rag import auth, store
 
 DATA = Path(__file__).resolve().parent.parent / "data"
 DEMO = DATA / "demo_users.json"
+PUBLIC = ["handbook.md", "it_error_codes.md"]
 
 
 def demo() -> dict:
@@ -22,6 +23,8 @@ def seed() -> dict[str, auth.User]:
     """Create the demo users and ingest their documents. Returns username -> User."""
     store.init_db()
     config, users = demo(), {}
+    for name in PUBLIC:  # no owner: visible to everyone
+        print(f"{name}: {store.ingest((DATA / name).read_text(), name)} (everyone)")
     for entry in config["users"]:
         users[entry["username"]] = auth.create_user(entry["username"], entry["password"], entry["teams"])
     for doc in config["documents"]:
